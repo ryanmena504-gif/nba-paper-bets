@@ -6,49 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from paper import config, ledger, run
-
-
-def make_db(path: Path, final: bool):
-    c = sqlite3.connect(path)
-    c.executescript("""
-    CREATE TABLE Games (game_id TEXT PRIMARY KEY, date_time_utc TEXT, home_team TEXT, away_team TEXT,
-        status INTEGER, status_text TEXT, season TEXT, season_type TEXT);
-    CREATE TABLE Predictions (game_id TEXT, predictor TEXT, prediction_datetime TEXT, prediction_set TEXT);
-    CREATE TABLE Betting (game_id TEXT PRIMARY KEY, espn_opening_spread REAL, espn_current_spread REAL,
-        espn_current_spread_home_odds INTEGER, espn_current_spread_away_odds INTEGER,
-        espn_current_ml_home INTEGER, espn_current_ml_away INTEGER,
-        espn_closing_spread REAL, espn_closing_ml_home INTEGER, espn_closing_ml_away INTEGER,
-        covers_closing_spread REAL);
-    CREATE TABLE InjuryReports (team TEXT, player_name TEXT, status TEXT, report_timestamp TEXT,
-        source TEXT, game_date TEXT);
-    CREATE TABLE GameStates (game_id TEXT, home_score INTEGER, away_score INTEGER, is_final_state INTEGER);
-    """)
-    games = [
-        # id, tip (7pm CT = 01:00Z next day), home, away, model spread, line, ml home, ml away
-        ("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 6.0, -1.5, -125, 105),   # home edge +4.5
-        ("g2", "2026-12-23T01:30:00Z", "BOS", "MIA", 1.0, -6.5, -260, 210),   # away edge -5.5
-        ("g3", "2026-12-23T02:00:00Z", "LAL", "PHX", 2.0, -1.0, -115, -105),  # edge 1.0 no pick
-    ]
-    for gid, tip, h, a, ms, line, mlh, mla in games:
-        c.execute("INSERT INTO Games VALUES (?,?,?,?,1,'',?,?)", (gid, tip, h, a, "2026-2027", "Regular Season"))
-        c.execute("INSERT INTO Predictions VALUES (?,?,?,?)", (gid, "Ensemble", "x", json.dumps({"pred_spread": ms, "pred_home_win_pct": 0.6})))
-        c.execute("INSERT INTO Betting (game_id, espn_opening_spread, espn_current_spread, espn_current_spread_home_odds, espn_current_spread_away_odds, espn_current_ml_home, espn_current_ml_away) VALUES (?,?,?,?,?,?,?)",
-                  (gid, line + 0.5, line, -110, -110, mlh, mla))
-    c.execute("INSERT INTO InjuryReports VALUES ('NOP','Zion Williamson','Out','2026-12-22T17:30:00Z','NBA_Official','2026-12-22')")
-    if final:
-        # g1: NOP wins by 5 -> covers -1.5. g2: BOS wins by 3 -> MIA +6.5 covers. g3 no pick.
-        for gid, hs, as_, close in (("g1", 110, 105, -2.5), ("g2", 100, 97, -7.0), ("g3", 99, 101, -1.0)):
-            c.execute("INSERT INTO GameStates VALUES (?,?,?,1)", (gid, hs, as_))
-            c.execute("UPDATE Betting SET espn_closing_spread=? WHERE game_id=?", (close, gid))
-    c.commit()
-    c.close()
+from paper import config, espn, ledger, ratings, run
 
 
 @pytest.fixture
 def tmp_ledger(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ESPN_PAUSE", 0)
     monkeypatch.setattr(config, "LEDGER", tmp_path)
-    for name in ("PICKS_CSV", "BONUS_CSV", "NEWS_LOG", "SCORECARD_MD", "STATE_JSON"):
+    for name in ("PICKS_CSV", "BONUS_CSV", "NEWS_LOG", "SCORECARD_MD", "STATE_JSON", "ESPN_CSV"):
         monkeypatch.setattr(config, name, tmp_path / getattr(config, name).name)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     return tmp_path
@@ -59,40 +24,95 @@ def rows(p):
         return list(csv.DictReader(f))
 
 
-def test_full_day(tmp_path, tmp_ledger):
-    db = tmp_path / "nba.sqlite"
-    make_db(db, final=False)
-    # Evening run, 5:30pm CT
-    run.main(["--db", str(db), "--now", "2026-12-22T23:30:00Z"])
+def espn_event(eid, tip, home, away, state, hs=None, as_=None, spread=None, open_spread=None, mlh=None, mla=None):
+    """An event shaped like ESPN's scoreboard JSON."""
+    comp = {"competitors": [
+        {"homeAway": "home", "team": {"abbreviation": home}, "score": str(hs) if hs is not None else "0"},
+        {"homeAway": "away", "team": {"abbreviation": away}, "score": str(as_) if as_ is not None else "0"}]}
+    if spread is not None:
+        comp["odds"] = [{"provider": {"name": "DraftKings"},
+                         "pointSpread": {"home": {"open": {"line": str(open_spread), "odds": "-110"},
+                                                  "close": {"line": str(spread), "odds": "-110"}},
+                                         "away": {"open": {"line": str(-open_spread), "odds": "-110"},
+                                                  "close": {"line": str(-spread), "odds": "-110"}}},
+                         "moneyline": {"home": {"close": {"odds": str(mlh)}}, "away": {"close": {"odds": "+" + str(mla) if mla > 0 else str(mla)}}}}]
+    return {"id": eid, "date": tip, "season": {"type": 2}, "status": {"type": {"state": state}}, "competitions": [comp]}
+
+
+def make_fake_espn(final_tonight: bool):
+    """Season history where NO is strong and MIA is weak, plus tonight's games."""
+    import random
+    from datetime import date, timedelta
+    rnd = random.Random(1)
+    strength = {"NO": 6, "DAL": 0, "BOS": 3, "MIA": -5, "LAL": 1, "PHX": 0}
+    teams = list(strength)
+    def fetch(d):
+        if d < date(2026, 12, 22):
+            evs = []
+            for k in range(3):
+                h, a = rnd.sample(teams, 2)
+                margin = 2 + strength[h] - strength[a] + rnd.gauss(0, 10)
+                hs = 110 + round(margin / 2); as_ = 110 - round(margin / 2)
+                if hs == as_: hs += 1
+                evs.append(espn_event(f"{d:%m%d}{k}", f"{d}T00:30Z", h, a, "post", hs, as_, -2.0, -2.0, -130, 110))
+            return espn.parse_scoreboard({"events": evs}, d.isoformat())
+        if d == date(2026, 12, 22):
+            st = "post" if final_tonight else "pre"
+            evs = [espn_event("9001", "2026-12-23T01:00Z", "NO", "DAL", st, 110 if final_tonight else None, 105 if final_tonight else None, -1.5, -1.0, -125, 105),
+                   espn_event("9002", "2026-12-23T01:30Z", "BOS", "MIA", st, 100 if final_tonight else None, 97 if final_tonight else None, -15.5, -15.0, -900, 600),
+                   espn_event("9003", "2026-12-23T02:00Z", "LAL", "PHX", st, 99 if final_tonight else None, 101 if final_tonight else None, -3.0, -2.5, -150, 130)]
+            return espn.parse_scoreboard({"events": evs}, d.isoformat())
+        return []
+    return fetch
+
+
+def test_parse_scoreboard_shapes():
+    nested = espn_event("1", "2026-12-23T01:00Z", "GS", "NY", "pre", spread=-4.5, open_spread=-3.5, mlh=-180, mla=150)
+    flat = {"id": "2", "date": "2026-12-23T02:00Z", "status": {"type": {"state": "pre"}}, "competitions": [{
+        "competitors": [{"homeAway": "away", "team": {"abbreviation": "SA"}},
+                        {"homeAway": "home", "team": {"abbreviation": "UTAH"}}],
+        "odds": [{"details": "SA -2.5", "homeTeamOdds": {"moneyLine": 120}, "awayTeamOdds": {"moneyLine": -140}}]}]}
+    r = espn.parse_scoreboard({"events": [nested, flat]}, "2026-12-22")
+    assert r[0]["home"] == "GSW" and r[0]["away"] == "NYK"
+    assert r[0]["spread"] == -4.5 and r[0]["open_spread"] == -3.5 and r[0]["ml_away"] == 150
+    assert r[0]["tip_utc"] == "2026-12-23T01:00:00Z"
+    assert r[1]["home"] == "UTA" and r[1]["away"] == "SAS" and r[1]["spread"] == 2.5 and r[1]["ml_home"] == 120
+
+
+def test_ratings_recover_strength(tmp_ledger, monkeypatch):
+    from datetime import date
+    monkeypatch.setattr(config, "SEASON_START", "2026-11-01")
+    games, _, _ = espn.refresh(date(2026, 12, 22), fetch=make_fake_espn(False))
+    he, r, n = ratings.fit(list(games.values()), date(2026, 12, 22))
+    assert n >= 60 and r["NOP"] > r["BOS"] > r["MIA"]
+
+
+def test_full_day(tmp_path, tmp_ledger, monkeypatch):
+    monkeypatch.setattr(config, "SEASON_START", "2026-11-01")
+    # Evening run, 5:30pm CT, no NBA AI database
+    run.main(["--now", "2026-12-22T23:30:00Z"], fetch=make_fake_espn(False))
     picks = {r["game_id"]: r for r in rows(config.PICKS_CSV)}
-    assert picks["g1"]["side"] == "HOME" and float(picks["g1"]["edge"]) == 4.5
-    assert picks["g2"]["side"] == "AWAY"
-    assert picks["g3"]["side"] == ""
-    assert picks["g1"]["game_date"] == "2026-12-22"   # Eastern date, not UTC
-    bonus = rows(config.BONUS_CSV)
-    assert sum(t["status"] == "placed" for t in bonus if t["kind"] == "qualifying") == 2
-    placed = [t for t in bonus if t["kind"] == "bonus" and t["status"] == "placed"]
-    assert placed and all(int(t["odds"]) >= 150 for t in placed)
+    assert set(picks) == {"espn-9001", "espn-9002", "espn-9003"}
+    assert picks["espn-9001"]["predictor"] == "ESPN team ratings"
+    assert picks["espn-9001"]["side"] == "HOME"      # strong NO only -1.5
+    assert picks["espn-9002"]["side"] == "AWAY"      # BOS -15.5 is too many
+    assert picks["espn-9001"]["game_date"] == "2026-12-22"
     news = [json.loads(l) for l in open(config.NEWS_LOG)]
     assert news[-1]["status"].startswith("skipped")
+    bonus = rows(config.BONUS_CSV)
+    assert sum(t["status"] == "placed" for t in bonus if t["kind"] == "qualifying") == 2
 
-    # Running again must not duplicate picks
-    run.main(["--db", str(db), "--now", "2026-12-22T23:45:00Z"])
-    assert len(rows(config.PICKS_CSV)) == 3
+    run.main(["--now", "2026-12-22T23:45:00Z"], fetch=make_fake_espn(False))
+    assert len(rows(config.PICKS_CSV)) == 3          # no duplicates
 
     # Next morning, games are final
-    db.unlink()
-    make_db(db, final=True)
-    run.main(["--db", str(db), "--now", "2026-12-23T16:00:00Z"])
+    run.main(["--now", "2026-12-23T16:00:00Z"], fetch=make_fake_espn(True))
     picks = {r["game_id"]: r for r in rows(config.PICKS_CSV)}
-    assert picks["g1"]["result"] == "WIN" and float(picks["g1"]["profit"]) == pytest.approx(9.09, abs=0.01)
-    assert float(picks["g1"]["clv_points"]) == 1.0      # took -1.5, closed -2.5
-    assert picks["g2"]["result"] == "WIN"
-    assert float(picks["g2"]["clv_points"]) == -0.5     # took MIA +6.5, closed +7
-    graded = [t for t in rows(config.BONUS_CSV) if t["status"] == "graded"]
-    assert graded
-    sc = config.SCORECARD_MD.read_text()
-    assert "2-0-0" in sc and "Too early" in sc
+    assert picks["espn-9001"]["result"] == "WIN" and float(picks["espn-9001"]["profit"]) == pytest.approx(9.09, abs=0.01)
+    assert picks["espn-9001"]["closing_line"] == "-1.5"
+    assert picks["espn-9002"]["result"] == "WIN"     # MIA +15.5, lost by 3
+    assert [t for t in rows(config.BONUS_CSV) if t["status"] == "graded"]
+    assert "Too early" in config.SCORECARD_MD.read_text()
 
 
 def test_grade_math():
@@ -137,7 +157,7 @@ def test_news_reader_falls_back(tmp_ledger, monkeypatch):
     g = Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0)
     out = news_reader.read_news([g])
     assert out["g1"]["adj"] == -4.0          # capped
-    assert calls == config.NEWS_MODELS
+    assert calls == config.NEWS_MODELS[:2]
     log = [json.loads(l) for l in open(config.NEWS_LOG)][-1]
     assert log["status"] == "ok" and log["model"] == config.NEWS_MODELS[1]
     assert "test-key" not in open(config.NEWS_LOG).read()

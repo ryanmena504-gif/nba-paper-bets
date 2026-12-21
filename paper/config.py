@@ -8,6 +8,14 @@ BONUS_CSV = LEDGER / "bonus_bets.csv"
 NEWS_LOG = LEDGER / "news_log.jsonl"
 SCORECARD_MD = LEDGER / "scorecard.md"
 STATE_JSON = LEDGER / "state.json"
+ESPN_CSV = LEDGER / "espn_games.csv"
+ESPN_PAUSE = 0.2               # seconds between ESPN requests
+
+# Season and team-ratings settings (ratings come from ESPN final scores)
+SEASON_START = "2026-10-20"
+RATINGS_MIN_GAMES = 60          # don't rate teams until this many games are in
+RATINGS_HALF_LIFE_DAYS = 45     # a game 45 days old counts half as much as last night's
+RATINGS_RIDGE = 8.0             # pulls ratings toward average when data is thin
 
 # Paper bankroll and staking (pretend dollars)
 START_BANKROLL = 100.0
@@ -21,11 +29,14 @@ EDGE_THRESHOLD = 2.0
 NEWS_ADJ_CAP = 4.0
 # Free models on OpenRouter, tried in this order (change ids here)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+# DeepSeek V4 Flash's and Kimi K2.6's free routes were not listed on Dec 21, 2026,
+# so these are free models that were. INTELLECT-4 is built on DeepSeek V4 Flash.
 NEWS_MODELS = [
-    "deepseek/deepseek-v4-flash:free",   # main: DeepSeek V4 Flash, free route
-    "moonshotai/kimi-k2.6:free",         # backup if the first call fails or is rate-limited
+    "prime-intellect/intellect-4:free",
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
 ]
-NEWS_MAX_TOKENS = 3000
+NEWS_MAX_TOKENS = 6000
 
 # NBA game margins have a standard deviation of roughly 12 to 13 points.
 MARGIN_SD = 12.5

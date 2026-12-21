@@ -173,3 +173,23 @@ def final_result(conn, game_id: str) -> Optional[Final]:
         b["espn_closing_ml_home"] if b else None,
         b["espn_closing_ml_away"] if b else None,
     )
+
+
+def enrich(conn, g: Game, espn_id: str) -> None:
+    """Fill what NBA AI's database knows about an ESPN game: its prediction
+    (if NBA AI made one), the opening line, and tonight's injury report."""
+    if conn is None:
+        return
+    if _table_exists(conn, "Betting"):
+        r = conn.execute(
+            "SELECT game_id, espn_opening_spread FROM Betting WHERE espn_event_id = ?", (str(espn_id),)
+        ).fetchone()
+        if r:
+            if g.open_spread is None and r["espn_opening_spread"] is not None:
+                g.open_spread = r["espn_opening_spread"]
+            if _table_exists(conn, "Predictions"):
+                nba = Game(r["game_id"], g.tip_utc, g.home, g.away, g.status)
+                _attach_prediction(conn, nba)
+                if nba.model_spread is not None:
+                    g.model_spread, g.model_win_pct, g.predictor = nba.model_spread, nba.model_win_pct, "NBA AI " + nba.predictor
+    _attach_injuries(conn, g)

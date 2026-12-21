@@ -13,6 +13,8 @@ def main() -> int:
     except Exception as e:
         print(f"::warning::Could not read OpenRouter's model list ({type(e).__name__})")
         return 0
+    free = sorted(k for k, m in models.items() if k.endswith(":free"))
+    print(f"Free models listed now ({len(free)}): {free}")
     for mid in config.NEWS_MODELS:
         m = models.get(mid)
         if not m:

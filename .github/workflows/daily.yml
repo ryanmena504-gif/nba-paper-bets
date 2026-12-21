@@ -67,20 +67,17 @@ jobs:
       - name: Test the paper ledger code
         run: python -m pytest -q
 
-      - name: Read the NBA schedule from the NBA's public CDN
-        run: python paper/patch_nbaai.py nbaai/config.yaml
-
       - name: Check the free news models are listed on OpenRouter
         run: python -m paper.check_models
 
-      - name: Run the NBA AI pipeline (results, lines, injuries, predictions)
+      - name: Run the NBA AI pipeline (injury report and lines; NBA sites block GitHub, so few predictions)
         working-directory: nbaai
         env:
           DATABASE_PATH: data/${{ env.DB_FILE }}
         run: |
           python -m src.pipeline.orchestrator --mode=full --season=Current || echo "::warning::NBA AI pipeline reported errors; paper step still runs"
 
-      - name: Read news, make paper picks, grade results
+      - name: Read ESPN scores, read news, make paper picks, grade results
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python -m paper.run --db "nbaai/data/${DB_FILE}"
