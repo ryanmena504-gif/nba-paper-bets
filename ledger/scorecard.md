@@ -1,6 +1,6 @@
 # NBA paper test scorecard
 
-Updated 2026-12-21 23:02 UTC. Pretend money only. Started 2026-12-21.
+Updated 2026-12-21 23:12 UTC. Pretend money only. Started 2026-12-21.
 
 **Verdict:** Too early to judge: 0 of 200 graded picks.
 
@@ -21,7 +21,7 @@ Break-even at -110 is 52.38%.
 
 ## Pretend sign-up bonuses (DraftKings $150, FanDuel $150)
 
-- Bonus bets issued so far: $300 total planned; won $0.00; expired unused $0; waiting on games: 0
+- Bonus bets issued so far: $300 total planned; won $0.00; expired unused $0; waiting on games: 5
 - Qualifying $5 bets net: $+0.00
 
 ## Pretend bankroll
