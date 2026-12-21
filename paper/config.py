@@ -17,11 +17,15 @@ DEFAULT_ODDS = -110          # used when the line has no price
 # A pick is made when model and line disagree by at least this many points
 EDGE_THRESHOLD = 2.0
 
-# The DeepSeek news nudge is capped so one bad read can't swing a pick wildly
+# The news nudge is capped so one bad read can't swing a pick wildly
 NEWS_ADJ_CAP = 4.0
-DEEPSEEK_MODEL = "deepseek-flash"          # DeepSeek V4.1 Flash, per api-docs.deepseek.com
-DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_MAX_TOKENS = 3000
+# Free models on OpenRouter, tried in this order (change ids here)
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+NEWS_MODELS = [
+    "deepseek/deepseek-v4-flash:free",   # main: DeepSeek V4 Flash, free route
+    "moonshotai/kimi-k2.6:free",         # backup if the first call fails or is rate-limited
+]
+NEWS_MAX_TOKENS = 3000
 
 # NBA game margins have a standard deviation of roughly 12 to 13 points.
 MARGIN_SD = 12.5

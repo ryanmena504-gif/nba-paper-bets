@@ -67,6 +67,12 @@ jobs:
       - name: Test the paper ledger code
         run: python -m pytest -q
 
+      - name: Read the NBA schedule from the NBA's public CDN
+        run: python paper/patch_nbaai.py nbaai/config.yaml
+
+      - name: Check the free news models are listed on OpenRouter
+        run: python -m paper.check_models
+
       - name: Run the NBA AI pipeline (results, lines, injuries, predictions)
         working-directory: nbaai
         env:
@@ -76,7 +82,7 @@ jobs:
 
       - name: Read news, make paper picks, grade results
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python -m paper.run --db "nbaai/data/${DB_FILE}"
 
       - name: Save the database for the next run

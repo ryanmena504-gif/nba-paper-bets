@@ -50,7 +50,7 @@ def tmp_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LEDGER", tmp_path)
     for name in ("PICKS_CSV", "BONUS_CSV", "NEWS_LOG", "SCORECARD_MD", "STATE_JSON"):
         monkeypatch.setattr(config, name, tmp_path / getattr(config, name).name)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     return tmp_path
 
 
@@ -113,45 +113,49 @@ class _Resp:
         return False
 
 
-def test_news_reader_with_key(tmp_ledger, monkeypatch):
+def test_news_reader_falls_back(tmp_ledger, monkeypatch):
     import io
     import urllib.error
     from paper import news_reader
     from paper.nbaai_db import Game
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     calls = []
 
     def fake_urlopen(req, timeout=0):
         body = json.loads(req.data)
-        calls.append(body)
-        assert body["model"] == "deepseek-flash" and body["response_format"]["type"] == "json_object"
-        if "tools" in body:  # pretend the web tool is refused once
-            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b""))
+        calls.append(body["model"])
+        assert req.full_url == config.OPENROUTER_URL
+        if body["model"] == config.NEWS_MODELS[0]:  # first model rate-limited
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
         content = {"games": [{"game_id": "g1", "home_adj_points": -9, "confidence": "high",
                               "key_news": ["Star out"], "reason": "Star ruled out"}]}
-        return _Resp({"choices": [{"message": {"content": json.dumps(content)}}], "usage": {"total_tokens": 900}})
+        # wrapped in a code fence, as some models do
+        return _Resp({"choices": [{"message": {"content": "```json\n" + json.dumps(content) + "\n```"}}],
+                      "usage": {"total_tokens": 900}})
 
     monkeypatch.setattr(news_reader.urllib.request, "urlopen", fake_urlopen)
     g = Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0)
     out = news_reader.read_news([g])
     assert out["g1"]["adj"] == -4.0          # capped
-    assert len(calls) == 2 and "tools" not in calls[1]
+    assert calls == config.NEWS_MODELS
     log = [json.loads(l) for l in open(config.NEWS_LOG)][-1]
-    assert log["status"] == "ok" and log["web_search"] is False
+    assert log["status"] == "ok" and log["model"] == config.NEWS_MODELS[1]
     assert "test-key" not in open(config.NEWS_LOG).read()
 
 
-def test_news_reader_empty_balance(tmp_ledger, monkeypatch):
+def test_news_reader_bad_key_stops(tmp_ledger, monkeypatch):
     import io
     import urllib.error
     from paper import news_reader
     from paper.nbaai_db import Game
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    calls = []
 
     def fake_urlopen(req, timeout=0):
-        raise urllib.error.HTTPError(req.full_url, 402, "Insufficient Balance", {}, io.BytesIO(b""))
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
 
     monkeypatch.setattr(news_reader.urllib.request, "urlopen", fake_urlopen)
     out = news_reader.read_news([Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0)])
-    assert out["g1"]["adj"] == 0.0
-    assert "balance is empty" in [json.loads(l) for l in open(config.NEWS_LOG)][-1]["status"]
+    assert out["g1"]["adj"] == 0.0 and len(calls) == 1
+    assert [json.loads(l) for l in open(config.NEWS_LOG)][-1]["status"] == "failed"
