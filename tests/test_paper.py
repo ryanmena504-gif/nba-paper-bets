@@ -12,6 +12,7 @@ from paper import config, espn, ledger, ratings, run
 @pytest.fixture
 def tmp_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ESPN_PAUSE", 0)
+    monkeypatch.setattr(config, "NEWS_BUSY_WAIT_SECONDS", 0)
     monkeypatch.setattr(config, "LEDGER", tmp_path)
     for name in ("PICKS_CSV", "BONUS_CSV", "NEWS_LOG", "SCORECARD_MD", "STATE_JSON", "ESPN_CSV"):
         monkeypatch.setattr(config, name, tmp_path / getattr(config, name).name)
@@ -157,7 +158,7 @@ def test_news_reader_falls_back(tmp_ledger, monkeypatch):
     g = Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0)
     out = news_reader.read_news([g])
     assert out["g1"]["adj"] == -4.0          # capped
-    assert calls == config.NEWS_MODELS[:2]
+    assert calls == [config.NEWS_MODELS[0], config.NEWS_MODELS[0], config.NEWS_MODELS[1]]  # one retry when busy
     log = [json.loads(l) for l in open(config.NEWS_LOG)][-1]
     assert log["status"] == "ok" and log["model"] == config.NEWS_MODELS[1]
     assert "test-key" not in open(config.NEWS_LOG).read()

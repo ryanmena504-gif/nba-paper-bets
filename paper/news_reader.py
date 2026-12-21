@@ -6,8 +6,11 @@ the NBA's official injury report (already in the database) to a free model on
 OpenRouter and asks how many points the absences move each game, capped at
 +/- NEWS_ADJ_CAP.
 
-Models are tried in the order of config.NEWS_MODELS: DeepSeek V4 Flash (free)
-first, Kimi K2.6 (free) if that call fails or is rate-limited.
+Models are tried in the order of config.NEWS_MODELS; a busy (429) model gets
+one retry after a short wait before the next model is tried.
+
+A 404 from a free model usually means OpenRouter's privacy settings block the
+only providers that serve it for free (free providers may keep prompts).
 
 With no OPENROUTER_API_KEY set, every nudge is 0 and the run still completes.
 The key is read from the environment only and is never logged or saved.
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -111,16 +115,22 @@ def read_news(games) -> dict[str, dict]:
     payload = _game_payload(games)
     parsed, errors = None, []
     for model in config.NEWS_MODELS:
-        try:
-            parsed = _call(api_key, model, payload)
-            log["model"] = model
-            break
-        except urllib.error.HTTPError as e:
-            errors.append(f"{model}: HTTP {e.code}")
-            if e.code == 401:  # bad key: the next model won't work either
+        for attempt in range(1 + config.NEWS_RETRIES_ON_BUSY):
+            try:
+                parsed = _call(api_key, model, payload)
+                log["model"] = model
                 break
-        except Exception as e:  # timeout, bad JSON, error body
-            errors.append(f"{model}: {type(e).__name__}")
+            except urllib.error.HTTPError as e:
+                errors.append(f"{model}: HTTP {e.code}")
+                if e.code == 429 and attempt < config.NEWS_RETRIES_ON_BUSY:
+                    time.sleep(config.NEWS_BUSY_WAIT_SECONDS)  # free models are often busy for a moment
+                    continue
+                break
+            except Exception as e:  # timeout, bad JSON, error body
+                errors.append(f"{model}: {type(e).__name__}")
+                break
+        if parsed is not None or (errors and errors[-1].endswith("HTTP 401")):
+            break  # done, or bad key (the next model won't work either)
     if errors:
         log["errors"] = errors
     if parsed is None:

@@ -37,6 +37,8 @@ NEWS_MODELS = [
     "nvidia/nemotron-3-ultra-550b-a55b:free",
 ]
 NEWS_MAX_TOKENS = 6000
+NEWS_RETRIES_ON_BUSY = 1
+NEWS_BUSY_WAIT_SECONDS = 20
 
 # NBA game margins have a standard deviation of roughly 12 to 13 points.
 MARGIN_SD = 12.5
