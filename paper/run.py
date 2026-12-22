@@ -114,7 +114,8 @@ def main(argv=None, fetch=espn.fetch_day, closing=espn.fetch_closing) -> int:
     conn = nbaai_db.connect(args.db) if args.db and os.path.exists(args.db) else None
     soon, until = ledger.iso(now + timedelta(minutes=15)), ledger.iso(pick_window(now))
     upcoming = [r for r in espn_games.values() if r["state"] == "pre" and soon < r["tip_utc"] <= until]
-    live = load_live() if upcoming else None
+    later = [r for r in espn_games.values() if r["state"] == "pre" and until < r["tip_utc"] <= ledger.iso(now + timedelta(hours=30))]
+    live = load_live() if (upcoming or later) else None
     notes = []
     games = build_games(upcoming, conn, home_edge, team_ratings, live, notes)
     have = {p["game_id"] for p in picks}
@@ -145,6 +146,11 @@ def main(argv=None, fetch=espn.fetch_day, closing=espn.fetch_closing) -> int:
     for game, m, info in notes:
         print(f"  player-stats {game}: {'none' if m is None else f'{m:+.1f}'} {info}")
     print("predictors used: " + ", ".join(sorted({g.predictor or 'none' for g in games})))
+    if live is not None and later:  # preview only, nothing logged
+        preview = []
+        build_games(later, conn, home_edge, team_ratings, live, preview)
+        for game, m, info in preview:
+            print(f"  preview (not logged) {game}: {'none' if m is None else f'{m:+.1f}'} {info}")
     return 0
 
 
