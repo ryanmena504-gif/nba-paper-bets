@@ -1,0 +1,263 @@
+{
+  "counts": {
+    "train_pick": 5439,
+    "validate": 1153,
+    "train_final": 6592,
+    "test": 1153
+  },
+  "validation": [
+    {
+      "name": "Linear, alpha 1, with crowd",
+      "val_mae": 10.736
+    },
+    {
+      "name": "Linear, alpha 10, with crowd",
+      "val_mae": 10.737
+    },
+    {
+      "name": "Linear, alpha 100, with crowd",
+      "val_mae": 10.743
+    },
+    {
+      "name": "Linear, alpha 1, no crowd",
+      "val_mae": 10.744
+    },
+    {
+      "name": "Linear, alpha 10, no crowd",
+      "val_mae": 10.745
+    },
+    {
+      "name": "Linear, alpha 100, no crowd",
+      "val_mae": 10.748
+    },
+    {
+      "name": "XGBoost d3 n400 lr0.03, no crowd",
+      "val_mae": 10.756
+    },
+    {
+      "name": "XGBoost d3 n800 lr0.02, with crowd",
+      "val_mae": 10.758
+    },
+    {
+      "name": "XGBoost d3 n800 lr0.02, no crowd",
+      "val_mae": 10.768
+    },
+    {
+      "name": "XGBoost d3 n400 lr0.03, with crowd",
+      "val_mae": 10.778
+    },
+    {
+      "name": "XGBoost d4 n400 lr0.03, no crowd",
+      "val_mae": 10.809
+    },
+    {
+      "name": "XGBoost d5 n300 lr0.03, no crowd",
+      "val_mae": 10.81
+    },
+    {
+      "name": "XGBoost d4 n400 lr0.03, with crowd",
+      "val_mae": 10.812
+    },
+    {
+      "name": "XGBoost d5 n300 lr0.03, with crowd",
+      "val_mae": 10.829
+    },
+    {
+      "name": "Team ratings only",
+      "val_mae": 11.095
+    }
+  ],
+  "picked": "Linear, alpha 1, with crowd",
+  "test_games": 1153,
+  "test_games_with_close": 1151,
+  "test": {
+    "name": "Linear, alpha 1, with crowd",
+    "mae_model": 11.010853016111113,
+    "mae_close": 10.872719374456993,
+    "ats": [
+      {
+        "threshold": 1,
+        "bets": 759,
+        "w": 376,
+        "l": 382,
+        "p": 1,
+        "win_pct": 0.49604221635883905,
+        "ci_low": 0.46044812860416395,
+        "ci_high": 0.5316363041135141,
+        "roi": -0.05294047191280393
+      },
+      {
+        "threshold": 2,
+        "bets": 419,
+        "w": 207,
+        "l": 212,
+        "p": 0,
+        "win_pct": 0.49403341288782815,
+        "ci_low": 0.44616068886823407,
+        "ci_high": 0.5419061369074222,
+        "roi": -0.05684530266869168
+      },
+      {
+        "threshold": 3,
+        "bets": 229,
+        "w": 118,
+        "l": 111,
+        "p": 0,
+        "win_pct": 0.5152838427947598,
+        "ci_low": 0.45055388245968736,
+        "ci_high": 0.5800138031298322,
+        "roi": -0.016276300119094908
+      },
+      {
+        "threshold": 4,
+        "bets": 100,
+        "w": 51,
+        "l": 49,
+        "p": 0,
+        "win_pct": 0.51,
+        "ci_low": 0.4120196019603921,
+        "ci_high": 0.6079803980396079,
+        "roi": -0.0263636363636364
+      },
+      {
+        "threshold": 5,
+        "bets": 36,
+        "w": 20,
+        "l": 16,
+        "p": 0,
+        "win_pct": 0.5555555555555556,
+        "ci_low": 0.39323358385557083,
+        "ci_high": 0.7178775272555403,
+        "roi": 0.06060606060606055
+      }
+    ]
+  },
+  "test_ab": {
+    "name": "Linear, alpha 1, no crowd",
+    "mae_model": 11.015010626447468,
+    "mae_close": 10.872719374456993,
+    "ats": [
+      {
+        "threshold": 1,
+        "bets": 754,
+        "w": 373,
+        "l": 380,
+        "p": 1,
+        "win_pct": 0.4953519256308101,
+        "ci_low": 0.4596402834651143,
+        "ci_high": 0.5310635677965059,
+        "roi": -0.054256088738847394
+      },
+      {
+        "threshold": 2,
+        "bets": 424,
+        "w": 206,
+        "l": 218,
+        "p": 0,
+        "win_pct": 0.4858490566037736,
+        "ci_low": 0.43827511408989384,
+        "ci_high": 0.5334229991176533,
+        "roi": -0.07246998284734132
+      },
+      {
+        "threshold": 3,
+        "bets": 230,
+        "w": 117,
+        "l": 113,
+        "p": 0,
+        "win_pct": 0.508695652173913,
+        "ci_low": 0.44408613881300163,
+        "ci_high": 0.5733051655348244,
+        "roi": -0.02885375494071148
+      },
+      {
+        "threshold": 4,
+        "bets": 98,
+        "w": 53,
+        "l": 45,
+        "p": 0,
+        "win_pct": 0.5408163265306123,
+        "ci_low": 0.44215177424585794,
+        "ci_high": 0.6394808788153666,
+        "roi": 0.03246753246753245
+      },
+      {
+        "threshold": 5,
+        "bets": 35,
+        "w": 20,
+        "l": 15,
+        "p": 0,
+        "win_pct": 0.5714285714285714,
+        "ci_low": 0.4074773591732178,
+        "ci_high": 0.735379783683925,
+        "roi": 0.09090909090909086
+      }
+    ]
+  },
+  "val_ab": {
+    "Linear, alpha 1, with crowd": 10.736,
+    "Linear, alpha 1, no crowd": 10.744
+  },
+  "test_baseline": {
+    "name": "Team ratings only",
+    "mae_model": 11.413878329536626,
+    "mae_close": 10.872719374456993,
+    "ats": [
+      {
+        "threshold": 1,
+        "bets": 886,
+        "w": 412,
+        "l": 472,
+        "p": 2,
+        "win_pct": 0.4660633484162896,
+        "ci_low": 0.43317839120022805,
+        "ci_high": 0.49894830563235115,
+        "roi": -0.10999384362815512
+      },
+      {
+        "threshold": 2,
+        "bets": 676,
+        "w": 317,
+        "l": 358,
+        "p": 1,
+        "win_pct": 0.4696296296296296,
+        "ci_low": 0.4319790595362101,
+        "ci_high": 0.5072801997230492,
+        "roi": -0.10328133405056482
+      },
+      {
+        "threshold": 3,
+        "bets": 469,
+        "w": 223,
+        "l": 246,
+        "p": 0,
+        "win_pct": 0.47547974413646055,
+        "ci_low": 0.43028199655846033,
+        "ci_high": 0.5206774917144608,
+        "roi": -0.09226594301221168
+      },
+      {
+        "threshold": 4,
+        "bets": 319,
+        "w": 154,
+        "l": 165,
+        "p": 0,
+        "win_pct": 0.4827586206896552,
+        "ci_low": 0.4279217858802852,
+        "ci_high": 0.5375954554990252,
+        "roi": -0.07836990595611286
+      },
+      {
+        "threshold": 5,
+        "bets": 216,
+        "w": 107,
+        "l": 109,
+        "p": 0,
+        "win_pct": 0.49537037037037035,
+        "ci_low": 0.4286926747139205,
+        "ci_high": 0.5620480660268202,
+        "roi": -0.05429292929292932
+      }
+    ]
+  }
+}
