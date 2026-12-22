@@ -36,6 +36,7 @@ def norm_name(name: str) -> str:
     if "," in s:
         last, first = s.split(",", 1)
         s = f"{first} {last}"
+    s = re.sub(r"(?<=[a-z])(Jr|Sr|III|II|IV)\b", r" \1", s)   # 'LivelyII' -> 'Lively II'
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     s = re.sub(r"[^a-z ]", " ", s.replace("'", "").replace(".", ""))
     return " ".join(w for w in s.split() if w not in SUFFIXES)

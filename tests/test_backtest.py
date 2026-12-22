@@ -116,6 +116,7 @@ def test_live_names_and_injury_removal():
     from backtest import live
     assert live.norm_name("Jackson Jr., Jaren") == "jaren jackson" == live.norm_name("Jaren Jackson Jr.")
     assert live.norm_name("Dončić, Luka") == "luka doncic"
+    assert live.norm_name("LivelyII, Dereck") == "dereck lively" == live.norm_name("Dereck Lively II")
     assert live.norm_name("O'Neale, Royce") == live.norm_name("Royce O'Neale")
 
     b = features.Builder()
