@@ -52,16 +52,21 @@ class LiveModel:
         out = {(i.get("team"), norm_name(i.get("player", ""))) for i in injuries
                if str(i.get("status", "")).strip().lower() in OUT_STATUSES}
         suited, info = {}, {"out_matched": 0, "out_listed": len(out)}
+        matched = set()
         for side, team in (("h", g["home"]), ("a", g["away"])):
             ids = b.recent_roster(team, day)
             keep = set()
             for pid in ids:
-                if (team, norm_name(self.names.get(pid, ""))) in out:
+                key = (team, norm_name(self.names.get(pid, "")))
+                if key in out:
                     info["out_matched"] += 1
+                    matched.add(key)
                 else:
                     keep.add(pid)
             suited[side] = keep
             info[f"roster_{side}"] = len(ids)
+        # Listed players not on a recent roster (often G League or long-term injured): shown so a name mismatch is easy to spot
+        info["not_on_recent_roster"] = sorted(f"{t}:{n}" for t, n in out - matched if t in (g["home"], g["away"]))
         if not suited["h"] or not suited["a"]:
             return None, info
         game = {"espn_id": g["espn_id"], "season": fetch.CURRENT_SEASON, "game_date": g["game_date"],
