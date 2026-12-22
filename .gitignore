@@ -4,3 +4,4 @@ __pycache__/
 nbaai/
 *.sqlite
 *.sqlite.gz
+backtest/data/

@@ -1,0 +1,74 @@
+name: Backtest (stats only)
+
+# Manual. Pulls ESPN history in chunks (run again until the data pull finishes),
+# then trains on 2019-20..2024-25 and tests once on 2025-26 vs closing lines.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore pulled ESPN history
+        uses: actions/cache/restore@v4
+        with:
+          path: backtest/data
+          key: backtest-data-${{ github.run_id }}
+          restore-keys: backtest-data-
+
+      - name: Restore the NBA AI database (closing lines for 2025-26)
+        id: dbcache
+        uses: actions/cache/restore@v4
+        with:
+          path: nbaai/data/NBA_AI.sqlite
+          key: nba-db-${{ github.run_id }}
+          restore-keys: nba-db-
+
+      - name: Download the NBA AI starter database if needed
+        if: steps.dbcache.outputs.cache-matched-key == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/starter nbaai/data
+          gh release download -R NBA-Betting/NBA_AI -p '*starter*.sqlite.gz' -D /tmp/starter
+          python -c "import glob,gzip,shutil; src=glob.glob('/tmp/starter/*.gz')[0]; shutil.copyfileobj(gzip.open(src,'rb'), open('nbaai/data/NBA_AI.sqlite','wb'))"
+
+      - name: Install
+        run: pip install numpy pandas scikit-learn xgboost pytest
+
+      - name: Tests
+        run: python -m pytest -q tests/test_backtest.py
+
+      - name: Pull data, then train and test when it's all in
+        run: python -m backtest.run --db nbaai/data/NBA_AI.sqlite --budget-min 50
+
+      - name: Save pulled ESPN history
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: backtest/data
+          key: backtest-data-${{ github.run_id }}
+
+      - name: Commit the report
+        run: |
+          git config user.name "paper-bot"
+          git config user.email "paper-bot@users.noreply.github.com"
+          git add backtest/report.md backtest/results.json 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No report yet"; exit 0; fi
+          git commit -m "Backtest report $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase -q origin main
+          git push
