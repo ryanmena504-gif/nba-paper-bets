@@ -110,3 +110,42 @@ def test_model_runs_end_to_end(tmp_path, monkeypatch):
     assert res["test_games_with_close"] > 20
     assert res["picked"] and len(res["test"]["ats"]) == 5
     assert res["test"]["mae_model"] > 0
+
+
+def test_live_names_and_injury_removal():
+    from backtest import live
+    assert live.norm_name("Jackson Jr., Jaren") == "jaren jackson" == live.norm_name("Jaren Jackson Jr.")
+    assert live.norm_name("Dončić, Luka") == "luka doncic"
+    assert live.norm_name("O'Neale, Royce") == live.norm_name("Royce O'Neale")
+
+    b = features.Builder()
+    day = date(2026, 11, 1)
+    games, box = [], {}
+    for k in range(12):
+        d = (day + timedelta(days=k)).isoformat()
+        eid = f"g{k}"
+        h, a = ("NOP", "BOS") if k % 2 == 0 else ("BOS", "NOP")
+        games.append({"espn_id": eid, "season": 2026, "game_date": d, "tip_utc": f"{d}T23:00Z", "home": h,
+                      "away": a, "neutral": 0, "attendance": 18000, "home_score": 110, "away_score": 105})
+        rows = []
+        for t in (h, a):
+            for i in range(8):
+                rows.append({"espn_id": eid, "team": t, "athlete_id": f"{t}{i}", "dnp": 0,
+                             "min": 36 if i == 0 else 20, "pts": 30 if i == 0 else 8, "fgm": 10, "fga": 20,
+                             "ftm": 4, "fta": 5, "oreb": 1, "dreb": 4, "stl": 1, "ast": 4, "blk": 0, "pf": 2,
+                             "tov": 2, "pm": 3})
+        box[eid] = rows
+    features.build(games, box, b)
+    names = {"NOP0": "Zion Williamson", "BOS0": "Jayson Tatum"}
+
+    class Echo:  # stands in for the fitted model: returns home q_gs minus away q_gs
+        def predict(self, X):
+            return X[:, 0]
+
+    m = live.LiveModel(b, Echo(), ["d_q_gs"], names, 100)
+    g = {"espn_id": "next", "game_date": (day + timedelta(days=12)).isoformat(), "home": "NOP", "away": "BOS"}
+    healthy, info0 = m.predict(g, [])
+    hurt, info1 = m.predict(g, [{"team": "NOP", "player": "Williamson, Zion", "status": "Out"},
+                                {"team": "BOS", "player": "Tatum, Jayson", "status": "Questionable"}])
+    assert info0["out_matched"] == 0 and info1["out_matched"] == 1
+    assert hurt < healthy

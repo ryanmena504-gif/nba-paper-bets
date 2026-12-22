@@ -28,6 +28,16 @@ SEASONS = {
     2024: [("2024-10-22", "2025-04-13")],
     2025: [("2025-10-21", "2026-04-12")],
 }
+CURRENT_SEASON = 2026
+CURRENT_START = "2026-10-20"
+
+
+def seasons(include_current_until: str | None = None) -> dict:
+    """Past seasons, plus the current season up to a given day (yesterday, Eastern) for the daily job."""
+    out = dict(SEASONS)
+    if include_current_until and include_current_until >= CURRENT_START:
+        out[CURRENT_SEASON] = [(CURRENT_START, include_current_until)]
+    return out
 
 
 def _f(v):
@@ -66,7 +76,8 @@ def parse_day(data: dict, day: str, season: int) -> list[dict]:
     return rows
 
 
-def fetch_all(pause: float = 0.15, opener=urllib.request.urlopen, limit_days: int | None = None) -> int:
+def fetch_all(pause: float = 0.15, opener=urllib.request.urlopen, limit_days: int | None = None,
+              current_until: str | None = None) -> int:
     DATA.mkdir(parents=True, exist_ok=True)
     done = set(DAYS_DONE.read_text().split()) if DAYS_DONE.exists() else set()
     existing = []
@@ -75,7 +86,7 @@ def fetch_all(pause: float = 0.15, opener=urllib.request.urlopen, limit_days: in
             existing = list(csv.DictReader(f))
     seen = {r["espn_id"] for r in existing}
     new_rows, fetched, errors = [], 0, 0
-    for season, ranges in SEASONS.items():
+    for season, ranges in seasons(current_until).items():
         for start, end in ranges:
             d, stop = date.fromisoformat(start), date.fromisoformat(end)
             while d <= stop:

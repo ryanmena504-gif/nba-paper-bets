@@ -110,44 +110,47 @@ def load(games_csv, players_csv):
     return games, box
 
 
-def build(games, box):
-    """Return a list of feature dicts, one per game that has a box score."""
-    games = sorted(games, key=lambda g: (g["tip_utc"] or g["game_date"], g["espn_id"]))
-    teams = sorted(COORDS)
-    players: dict[str, Player] = defaultdict(Player)
-    team_games = defaultdict(list)          # team -> [(day, coords)]
-    roster = defaultdict(set)               # team -> players whose latest team it is
-    season_gp = defaultdict(int)            # (team, season) -> games played
-    history = []                            # for ratings
-    league = {"gs": 0.0, "mins": 0.0}
-    ratings_day, ratings = None, (0.0, {t: 0.0 for t in teams})
-    out = []
-    for g in games:
-        rows = box.get(g["espn_id"])
-        if not rows:
-            continue
+class Builder:
+    """Replays games in order. pregame() gives a game's numbers from what came
+    before it; update() then folds that game's box score into the running state."""
+
+    def __init__(self):
+        self.teams = sorted(COORDS)
+        self.players: dict[str, Player] = defaultdict(Player)
+        self.team_games = defaultdict(list)          # team -> [(day, coords)]
+        self.roster = defaultdict(set)               # team -> players whose latest team it is
+        self.season_gp = defaultdict(int)            # (team, season) -> games played
+        self.history = []                            # for ratings
+        self.league = {"gs": 0.0, "mins": 0.0}
+        self.ratings_day, self.ratings = None, (0.0, {t: 0.0 for t in self.teams})
+
+    def recent_roster(self, team: str, day: date, within_days: int = 21) -> set[str]:
+        return {pid for pid in self.roster[team]
+                if self.players[pid].last_day and 0 <= (day - self.players[pid].last_day).days <= within_days}
+
+    def pregame(self, g: dict, suited: dict) -> dict:
+        """suited: {"h": set of athlete ids, "a": set of athlete ids} who suit up."""
         day = date.fromisoformat(g["game_date"])
-        neutral = int(_f(g["neutral"]))
+        neutral = int(_f(g.get("neutral")))
         bubble = int(g["season"]) == 2019 and g["game_date"] >= "2020-07-30"
         loc = BUBBLE if bubble else COORDS[g["home"]]
-        if ratings_day != day:
-            ratings, ratings_day = fit_ratings(history, day, teams), day
-        home_edge, rating = ratings
-        league_rate = league["gs"] / league["mins"] if league["mins"] > 0 else 0.33
-
+        if self.ratings_day != day:
+            self.ratings, self.ratings_day = fit_ratings(self.history, day, self.teams), day
+        home_edge, rating = self.ratings
+        league_rate = self.league["gs"] / self.league["mins"] if self.league["mins"] > 0 else 0.33
+        att = g.get("attendance")
         feat = {"espn_id": g["espn_id"], "season": int(g["season"]), "game_date": g["game_date"],
                 "home": g["home"], "away": g["away"],
-                "margin": _f(g["home_score"]) - _f(g["away_score"]),
+                "margin": _f(g.get("home_score")) - _f(g.get("away_score")),
                 "home_flag": 0 if (neutral or bubble) else 1, "neutral": int(neutral or bubble),
-                "attendance_k": _f(g["attendance"]) / 1000 if g["attendance"] not in ("", None) else 0.0,
-                "attendance_missing": int(g["attendance"] in ("", None))}
+                "attendance_k": _f(att) / 1000 if att not in ("", None) else 0.0,
+                "attendance_missing": int(att in ("", None)), "_loc": loc}
         side_vals = {}
         for side, team in (("h", g["home"]), ("a", g["away"])):
-            team_rows = [r for r in rows if r["team"] == team]
-            suited = {r["athlete_id"] for r in team_rows if not int(_f(r["dnp"]))}
+            suited_ids = suited[side]
             avail = []
-            for pid in suited:
-                p = players.get(pid)
+            for pid in suited_ids:
+                p = self.players.get(pid)
                 if p is not None and p.exp_min is not None:
                     gs36, pm36 = p.rates(league_rate)
                     avail.append((min(p.exp_min, 40.0), gs36, pm36))
@@ -157,24 +160,24 @@ def build(games, box):
             q_gs = sum(m * gs for m, gs, _ in rot) / wsum if wsum else 0.0
             q_pm = sum(m * pm for m, _, pm in rot) / wsum if wsum else 0.0
             top_gs = max((gs for m, gs, _ in rot if m >= ROTATION_MINUTES), default=0.0)
-            # Regular rotation players of this team who didn't suit up tonight
+            # Regular rotation players of this team who don't suit up
             missing_gs = missing_min = 0.0
-            for pid in roster[team]:
-                p = players[pid]
-                if (pid not in suited and p.exp_min is not None
+            for pid in self.roster[team]:
+                p = self.players[pid]
+                if (pid not in suited_ids and p.exp_min is not None
                         and p.exp_min >= ROTATION_MINUTES and p.last_day and (day - p.last_day).days <= 30):
                     gs36, _ = p.rates(league_rate)
                     missing_gs += p.exp_min * gs36 / 36
                     missing_min += p.exp_min
-            past = team_games[team]
+            past = self.team_games[team]
             rest = min((day - past[-1][0]).days, 5) if past else 5
             travel = km(past[-1][1], loc) if past else 0.0
             games_7d = sum(1 for d, _ in past if 0 < (day - d).days <= 7)
             side_vals[side] = {
                 "q_gs": q_gs, "q_pm": q_pm, "top_gs": top_gs, "missing_gs": missing_gs, "missing_min": missing_min,
-                "avail_min": sum(m for m, _, _ in avail), "new_players": len(suited) - len(avail),
+                "avail_min": sum(m for m, _, _ in avail), "new_players": len(suited_ids) - len(avail),
                 "rating": rating.get(team, 0.0), "rest": rest, "b2b": int(rest == 1), "games_7d": games_7d,
-                "travel_km": travel / 1000.0, "gp": season_gp[(team, int(g["season"]))],
+                "travel_km": travel / 1000.0, "gp": self.season_gp[(team, int(g["season"]))],
             }
         for k in DIFF_KEYS:
             feat[f"d_{k}"] = side_vals["h"][k] - side_vals["a"][k]
@@ -182,16 +185,18 @@ def build(games, box):
             feat[f"h_{k}"], feat[f"a_{k}"] = side_vals["h"][k], side_vals["a"][k]
         feat["rating_pred"] = home_edge * feat["home_flag"] + feat["d_rating"]
         feat["min_gp"] = min(side_vals["h"]["gp"], side_vals["a"]["gp"])
-        out.append(feat)
+        feat["missing_min_h"], feat["missing_min_a"] = side_vals["h"]["missing_min"], side_vals["a"]["missing_min"]
+        return feat
 
-        # ---- update state with this game's results ----
+    def update(self, g: dict, rows: list, feat: dict) -> None:
+        day = date.fromisoformat(g["game_date"])
         for r in rows:
             if int(_f(r["dnp"])):
                 continue
             mins = _f(r["min"])
             if mins <= 0:
                 continue
-            p = players[r["athlete_id"]]
+            p = self.players[r["athlete_id"]]
             gs = game_score(r)
             p.gs = p.gs * PLAYER_DECAY + gs
             p.pm = p.pm * PLAYER_DECAY + _f(r["pm"])
@@ -199,15 +204,34 @@ def build(games, box):
             p.exp_min = mins if p.exp_min is None else p.exp_min * MINUTES_DECAY + mins * (1 - MINUTES_DECAY)
             if p.team != r["team"]:
                 if p.team:
-                    roster[p.team].discard(r["athlete_id"])
-                roster[r["team"]].add(r["athlete_id"])
+                    self.roster[p.team].discard(r["athlete_id"])
+                self.roster[r["team"]].add(r["athlete_id"])
             p.team, p.last_day, p.games = r["team"], day, p.games + 1
-            league["gs"] += gs
-            league["mins"] += mins
+            self.league["gs"] += gs
+            self.league["mins"] += mins
         for team in (g["home"], g["away"]):
-            team_games[team].append((day, loc))
-            season_gp[(team, int(g["season"]))] += 1
-        history.append((day, g["home"], g["away"], feat["margin"], feat["home_flag"]))
+            self.team_games[team].append((day, feat["_loc"]))
+            self.season_gp[(team, int(g["season"]))] += 1
+        self.history.append((day, g["home"], g["away"], feat["margin"], feat["home_flag"]))
+
+
+def sort_games(games):
+    return sorted(games, key=lambda g: (g["tip_utc"] or g["game_date"], g["espn_id"]))
+
+
+def build(games, box, builder: Builder | None = None):
+    """Return a list of feature dicts, one per game that has a box score."""
+    b = builder or Builder()
+    out = []
+    for g in sort_games(games):
+        rows = box.get(g["espn_id"])
+        if not rows:
+            continue
+        suited = {side: {r["athlete_id"] for r in rows if r["team"] == team and not int(_f(r["dnp"]))}
+                  for side, team in (("h", g["home"]), ("a", g["away"]))}
+        feat = b.pregame(g, suited)
+        out.append(feat)
+        b.update(g, rows, feat)
     return out
 
 
