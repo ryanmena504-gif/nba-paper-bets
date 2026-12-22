@@ -80,10 +80,18 @@ def test_parse_scoreboard_shapes():
     assert r[1]["home"] == "UTA" and r[1]["away"] == "SAS" and r[1]["spread"] == 2.5 and r[1]["ml_home"] == 120
 
 
+def test_closing_from_summary():
+    nested = {"pickcenter": [{"provider": {"name": "Draft Kings"}, "pointSpread": {"home": {"close": {"line": "-6.5"}}}}]}
+    flat = {"pickcenter": [{"provider": {"name": "ESPN BET"}, "spread": 3.0}]}
+    assert espn.closing_from_summary(nested) == -6.5
+    assert espn.closing_from_summary(flat) == 3.0
+    assert espn.closing_from_summary({}) is None
+
+
 def test_ratings_recover_strength(tmp_ledger, monkeypatch):
     from datetime import date
     monkeypatch.setattr(config, "SEASON_START", "2026-11-01")
-    games, _, _ = espn.refresh(date(2026, 12, 22), fetch=make_fake_espn(False))
+    games, _, _ = espn.refresh(date(2026, 12, 22), fetch=make_fake_espn(False), closing=lambda eid: None)
     he, r, n = ratings.fit(list(games.values()), date(2026, 12, 22))
     assert n >= 60 and r["NOP"] > r["BOS"] > r["MIA"]
 
@@ -91,7 +99,7 @@ def test_ratings_recover_strength(tmp_ledger, monkeypatch):
 def test_full_day(tmp_path, tmp_ledger, monkeypatch):
     monkeypatch.setattr(config, "SEASON_START", "2026-11-01")
     # Evening run, 5:30pm CT, no NBA AI database
-    run.main(["--now", "2026-12-22T23:30:00Z"], fetch=make_fake_espn(False))
+    run.main(["--now", "2026-12-22T23:30:00Z"], fetch=make_fake_espn(False), closing=lambda eid: None)
     picks = {r["game_id"]: r for r in rows(config.PICKS_CSV)}
     assert set(picks) == {"espn-9001", "espn-9002", "espn-9003"}
     assert picks["espn-9001"]["predictor"] == "ESPN team ratings"
@@ -103,14 +111,15 @@ def test_full_day(tmp_path, tmp_ledger, monkeypatch):
     bonus = rows(config.BONUS_CSV)
     assert sum(t["status"] == "placed" for t in bonus if t["kind"] == "qualifying") == 2
 
-    run.main(["--now", "2026-12-22T23:45:00Z"], fetch=make_fake_espn(False))
+    run.main(["--now", "2026-12-22T23:45:00Z"], fetch=make_fake_espn(False), closing=lambda eid: None)
     assert len(rows(config.PICKS_CSV)) == 3          # no duplicates
 
     # Next morning, games are final
-    run.main(["--now", "2026-12-23T16:00:00Z"], fetch=make_fake_espn(True))
+    run.main(["--now", "2026-12-23T16:00:00Z"], fetch=make_fake_espn(True), closing=lambda eid: -2.5 if eid == "9001" else None)
     picks = {r["game_id"]: r for r in rows(config.PICKS_CSV)}
     assert picks["espn-9001"]["result"] == "WIN" and float(picks["espn-9001"]["profit"]) == pytest.approx(9.09, abs=0.01)
-    assert picks["espn-9001"]["closing_line"] == "-1.5"
+    assert picks["espn-9001"]["closing_line"] == "-2.5"     # from the game summary
+    assert float(picks["espn-9001"]["clv_points"]) == 1.0   # took -1.5, closed -2.5
     assert picks["espn-9002"]["result"] == "WIN"     # MIA +15.5, lost by 3
     assert [t for t in rows(config.BONUS_CSV) if t["status"] == "graded"]
     assert "Too early" in config.SCORECARD_MD.read_text()

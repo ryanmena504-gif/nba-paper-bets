@@ -51,7 +51,7 @@ def build_games(rows, conn, home_edge, team_ratings) -> list[Game]:
     return games
 
 
-def main(argv=None, fetch=espn.fetch_day) -> int:
+def main(argv=None, fetch=espn.fetch_day, closing=espn.fetch_closing) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="")
     ap.add_argument("--now", help="override current UTC time (testing), e.g. 2026-12-22T23:30:00Z")
@@ -64,7 +64,7 @@ def main(argv=None, fetch=espn.fetch_day) -> int:
     state.setdefault("start_date", today_et.isoformat())
     start = date.fromisoformat(state["start_date"])
 
-    espn_games, fetched, errors = espn.refresh(today_et, fetch=fetch)
+    espn_games, fetched, errors = espn.refresh(today_et, fetch=fetch, closing=closing)
     home_edge, team_ratings, n_rated = ratings.fit(list(espn_games.values()), today_et)
 
     picks = ledger.read_csv(config.PICKS_CSV, ledger.PICK_FIELDS)
@@ -74,10 +74,12 @@ def main(argv=None, fetch=espn.fetch_day) -> int:
         r = espn_games.get(game_id.removeprefix("espn-"))
         if not r or r["state"] != "post" or r["home_score"] in ("", None):
             return None
-        return Final(int(float(r["home_score"])), int(float(r["away_score"])), _f(r["spread"]),
+        close = _f(r.get("closing_spread")) if r.get("closing_spread") not in (None, "") else _f(r["spread"])
+        return Final(int(float(r["home_score"])), int(float(r["away_score"])), close,
                      _i(r["ml_home"]), _i(r["ml_away"]))
 
     n_graded = ledger.grade_picks(None, picks, final_fn)
+    ledger.refresh_closing(picks, final_fn)
     n_bonus_graded = ledger.grade_bonus(None, bonus, picks, final_fn)
 
     conn = nbaai_db.connect(args.db) if args.db and os.path.exists(args.db) else None

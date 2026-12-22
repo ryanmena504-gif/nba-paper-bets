@@ -74,7 +74,7 @@ def build(picks: list[dict], bonus: list[dict], state: dict) -> str:
         "",
         "| Version | Picks | W-L-P | Win % | Profit | ROI |",
         "|---|---|---|---|---|---|",
-        f"| Model + DeepSeek news | {news['n']} | {news['w']}-{news['l']}-{news['p']} | {news['win_pct']:.1f}% | ${news['profit']:+.2f} | {news['roi']:+.1f}% |",
+        f"| Model + news | {news['n']} | {news['w']}-{news['l']}-{news['p']} | {news['win_pct']:.1f}% | ${news['profit']:+.2f} | {news['roi']:+.1f}% |",
         f"| Model alone | {base['n']} | {base['w']}-{base['l']}-{base['p']} | {base['win_pct']:.1f}% | ${base['profit']:+.2f} | {base['roi']:+.1f}% |",
         "",
         f"Break-even at -110 is {BREAKEVEN}%.",

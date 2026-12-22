@@ -16,8 +16,9 @@ from zoneinfo import ZoneInfo
 from . import config
 
 SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={}"
+SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event={}"
 FIELDS = ["espn_id", "game_date", "tip_utc", "home", "away", "state", "home_score", "away_score",
-          "spread", "open_spread", "ml_home", "ml_away", "spread_home_odds", "spread_away_odds", "season_type"]
+          "closing_spread", "spread", "open_spread", "ml_home", "ml_away", "spread_home_odds", "spread_away_odds", "season_type"]
 
 # ESPN abbreviations that differ from the NBA's tricodes
 ESPN_TO_NBA = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS", "PHO": "PHX", "BKN": "BKN"}
@@ -102,6 +103,25 @@ def parse_scoreboard(data: dict, game_date: str) -> list[dict]:
     return rows
 
 
+def closing_from_summary(data: dict):
+    """Closing home spread from ESPN's game summary (DraftKings in pickcenter).
+    After a game ESPN gives the flat shape: 'spread' is the closing home line."""
+    pc = data.get("pickcenter") or []
+    if not pc:
+        return None
+    o = next((p for p in pc if "draft" in str(p.get("provider", {}).get("name", "")).lower()), pc[0])
+    close = ((o.get("pointSpread") or {}).get("home") or {}).get("close") or {}
+    if close.get("line") is not None:
+        return _num(close.get("line"))
+    return _num(o.get("spread"))
+
+
+def fetch_closing(espn_id: str, opener=urllib.request.urlopen):
+    req = urllib.request.Request(SUMMARY.format(espn_id), headers={"User-Agent": "Mozilla/5.0"})
+    with opener(req, timeout=30) as r:
+        return closing_from_summary(json.loads(r.read()))
+
+
 def fetch_day(d: date, opener=urllib.request.urlopen) -> list[dict]:
     req = urllib.request.Request(SCOREBOARD.format(d.strftime("%Y%m%d")), headers={"User-Agent": "Mozilla/5.0"})
     with opener(req, timeout=30) as r:
@@ -124,7 +144,7 @@ def save(games: dict[str, dict]) -> None:
             w.writerow({k: r.get(k, "") for k in FIELDS})
 
 
-def refresh(today_et: date, fetch=fetch_day) -> tuple[dict[str, dict], int, list[str]]:
+def refresh(today_et: date, fetch=fetch_day, closing=fetch_closing) -> tuple[dict[str, dict], int, list[str]]:
     """Fetch any season day not fully final yet, plus yesterday, today and tomorrow."""
     games = load()
     final_days = {}
@@ -152,11 +172,24 @@ def refresh(today_et: date, fetch=fetch_day) -> tuple[dict[str, dict], int, list
                     for k in ("spread", "ml_home", "ml_away", "spread_home_odds", "spread_away_odds"):
                         if row.get(k) in (None, "") and old.get(k) not in (None, ""):
                             row[k] = old[k]
+                if old.get("closing_spread") not in (None, ""):
+                    row["closing_spread"] = old["closing_spread"]
                 games[row["espn_id"]] = row
             fetched += 1
         except Exception as e:
             errors.append(f"{d}: {type(e).__name__}")
         time.sleep(config.ESPN_PAUSE)
+    # True closing lines for recent finals (one summary call per game, once)
+    recent = (today_et - timedelta(days=3)).isoformat()
+    for r in games.values():
+        if r["state"] == "post" and r.get("closing_spread") in (None, "") and r["game_date"] >= recent:
+            try:
+                c = closing(r["espn_id"])
+                if c is not None:
+                    r["closing_spread"] = c
+            except Exception as e:
+                errors.append(f"closing {r['espn_id']}: {type(e).__name__}")
+            time.sleep(config.ESPN_PAUSE)
     save(games)
     return games, fetched, errors
 

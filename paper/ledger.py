@@ -164,6 +164,22 @@ def grade_picks(conn, picks: list[dict], final_fn) -> int:
     return graded
 
 
+def refresh_closing(picks: list[dict], final_fn) -> int:
+    """If a truer closing line arrives after grading, update closing line and CLV."""
+    changed = 0
+    for p in picks:
+        if not p["graded_at_utc"]:
+            continue
+        fin = final_fn(None, p["game_id"])
+        if fin is None or fin.closing_spread is None:
+            continue
+        if p["closing_line"] in ("", None) or float(p["closing_line"]) != float(fin.closing_spread):
+            p["closing_line"] = fin.closing_spread
+            p["clv_points"] = clv_points(p["side"], float(p["line_at_pick"]), fin.closing_spread)
+            changed += 1
+    return changed
+
+
 # ---------- pretend bonus bets ----------
 
 def ensure_bonus_tokens(bonus: list[dict], start: date) -> list[dict]:

@@ -98,6 +98,16 @@ def _call(api_key: str, model: str, games_payload: list[dict]) -> dict:
     return parsed
 
 
+def _reason(e) -> str:
+    """OpenRouter's short reason for a refusal (no secrets in it), for the log."""
+    try:
+        body = json.loads(e.read() or b"{}")
+        msg = str((body.get("error") or {}).get("message", ""))
+        return msg.replace("\n", " ")[:160]
+    except Exception:
+        return ""
+
+
 def read_news(games) -> dict[str, dict]:
     """Return {game_id: {"adj": float, "confidence":..., "key_news": [...], "reason": ...}}."""
     result = {g.game_id: {"adj": 0.0, "confidence": "none", "key_news": [], "reason": "no news read"} for g in games}
@@ -113,7 +123,7 @@ def read_news(games) -> dict[str, dict]:
         return result
 
     payload = _game_payload(games)
-    parsed, errors = None, []
+    parsed, errors, bad_key = None, [], False
     for model in config.NEWS_MODELS:
         for attempt in range(1 + config.NEWS_RETRIES_ON_BUSY):
             try:
@@ -121,7 +131,8 @@ def read_news(games) -> dict[str, dict]:
                 log["model"] = model
                 break
             except urllib.error.HTTPError as e:
-                errors.append(f"{model}: HTTP {e.code}")
+                errors.append(f"{model}: HTTP {e.code} {_reason(e)}".strip())
+                bad_key = e.code == 401
                 if e.code == 429 and attempt < config.NEWS_RETRIES_ON_BUSY:
                     time.sleep(config.NEWS_BUSY_WAIT_SECONDS)  # free models are often busy for a moment
                     continue
@@ -129,7 +140,7 @@ def read_news(games) -> dict[str, dict]:
             except Exception as e:  # timeout, bad JSON, error body
                 errors.append(f"{model}: {type(e).__name__}")
                 break
-        if parsed is not None or (errors and errors[-1].endswith("HTTP 401")):
+        if parsed is not None or bad_key:
             break  # done, or bad key (the next model won't work either)
     if errors:
         log["errors"] = errors
