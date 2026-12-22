@@ -98,6 +98,7 @@ def test_ratings_recover_strength(tmp_ledger, monkeypatch):
 
 def test_full_day(tmp_path, tmp_ledger, monkeypatch):
     monkeypatch.setattr(config, "SEASON_START", "2026-11-01")
+    monkeypatch.setattr(run, "load_live", lambda: None)   # fake games: test the ratings fallback
     # Evening run, 5:30pm CT, no NBA AI database
     run.main(["--now", "2026-12-22T23:30:00Z"], fetch=make_fake_espn(False), closing=lambda eid: None)
     picks = {r["game_id"]: r for r in rows(config.PICKS_CSV)}
