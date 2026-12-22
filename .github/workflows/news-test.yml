@@ -1,0 +1,21 @@
+name: News reader test
+
+# Manual check that the free news models answer. Writes nothing to the ledger.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check the free models are listed
+        run: python -m paper.check_models
+      - name: Ask the news reader about recent games
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python -m paper.news_test
