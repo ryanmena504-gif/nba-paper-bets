@@ -25,7 +25,7 @@ from . import features, fetch, players
 
 ALPHA = 1.0
 MIN_GAMES = 5
-OUT_STATUSES = {"out", "doubtful"}
+OUT_STATUSES = {"out", "doubtful"}   # keep in step with paper.config.MODEL_REMOVES_STATUSES
 SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 PREDICTOR = "Player-stats model"
 

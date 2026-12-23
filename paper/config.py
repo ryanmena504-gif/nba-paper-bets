@@ -27,6 +27,9 @@ EDGE_THRESHOLD = 2.0
 
 # The news nudge is capped so one bad read can't swing a pick wildly
 NEWS_ADJ_CAP = 4.0
+NEWS_ADJ_CAP_KNOWN = 2.0          # when the player-stats model already removed Out/Doubtful players
+PLAYER_STATS_PREDICTOR = "Player-stats model"
+MODEL_REMOVES_STATUSES = {"out", "doubtful"}
 # Free models on OpenRouter, tried in this order (change ids here)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # DeepSeek V4 Flash's and Kimi K2.6's free routes were not listed on Dec 21, 2026,

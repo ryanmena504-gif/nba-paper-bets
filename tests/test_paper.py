@@ -190,3 +190,31 @@ def test_news_reader_bad_key_stops(tmp_ledger, monkeypatch):
     out = news_reader.read_news([Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0)])
     assert out["g1"]["adj"] == 0.0 and len(calls) == 1
     assert [json.loads(l) for l in open(config.NEWS_LOG)][-1]["status"] == "failed"
+
+
+def test_news_reader_no_double_count(tmp_ledger, monkeypatch):
+    from paper import news_reader
+    from paper.nbaai_db import Game
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    sent = {}
+
+    def fake_urlopen(req, timeout=0):
+        body = json.loads(req.data)
+        sent["games"] = json.loads(body["messages"][1]["content"].split("\n", 1)[1])
+        content = {"games": [{"game_id": "g1", "home_adj_points": -4, "confidence": "high"},
+                             {"game_id": "g2", "home_adj_points": -4, "confidence": "high"}]}
+        return _Resp({"choices": [{"message": {"content": json.dumps(content)}}]})
+
+    monkeypatch.setattr(news_reader.urllib.request, "urlopen", fake_urlopen)
+    inj = [{"team": "NOP", "player": "Williamson, Zion", "status": "Out"},
+           {"team": "DAL", "player": "Irving, Kyrie", "status": "Questionable"}]
+    g1 = Game("g1", "2026-12-23T01:00:00Z", "NOP", "DAL", 1, model_spread=3.0,
+              predictor=config.PLAYER_STATS_PREDICTOR, injuries=list(inj))
+    g2 = Game("g2", "2026-12-23T01:00:00Z", "BOS", "MIA", 1, model_spread=3.0,
+              predictor="ESPN team ratings", injuries=[])
+    out = news_reader.read_news([g1, g2])
+    assert out["g1"]["adj"] == -2.0 and out["g2"]["adj"] == -4.0   # smaller cap when the model knows absences
+    p1 = next(x for x in sent["games"] if x["game_id"] == "g1")
+    assert p1["model_knows_absences"] is True
+    assert [r["already_in_model"] for r in p1["injury_report"]] == [True, False]
+    assert next(x for x in sent["games"] if x["game_id"] == "g2")["model_knows_absences"] is False

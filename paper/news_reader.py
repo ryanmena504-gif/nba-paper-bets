@@ -1,5 +1,10 @@
 """News reader: turns tonight's injury report into a small point nudge per game.
 
+With the player-stats model, Out and Doubtful players are already off the
+roster, so the reader only weighs what the model can't see (Questionable or
+Probable players, returns, minute limits), capped at NEWS_ADJ_CAP_KNOWN.
+The notes below describe the fallback predictors, which don't know absences.
+
 NBA AI's included models (Linear, XGBoost, MLP) work from team averages and
 don't know who is sitting out tonight. The Vegas line does. This step sends
 the NBA's official injury report (already in the database) to a free model on
@@ -29,30 +34,60 @@ from . import config
 
 SYSTEM_PROMPT = """You are an NBA analyst helping score a paper-only betting model.
 For each game you get: the two teams, tip time, the model's predicted margin
-(home minus away, built from season team averages that ignore tonight's
-absences), and the newest NBA official injury report rows for both teams.
+(home minus away), whether the model already knows tonight's absences, and the
+newest NBA official injury report rows for both teams.
 
-Estimate how many points tonight's absences shift the expected home margin
-compared with each team's normal healthy rotation. Positive helps the home
-team, negative helps the away team. A role player out is usually worth 0 to 1
-point; a star out can be worth 3 to 6. Stay between -4 and 4. If nothing
-notable is missing, or you don't recognize the players, use 0.
+If "model_knows_absences" is false, the margin comes from team averages that
+ignore tonight's absences: estimate how many points the absences shift the
+home margin compared with each team's normal healthy rotation. A role player
+out is usually worth 0 to 1 point; a star out can be worth 3 to 6.
+
+If "model_knows_absences" is true, the model has ALREADY removed every player
+marked Out or Doubtful (rows with "already_in_model": true), and players who
+have missed weeks are already in each team's recent form. Do NOT adjust for
+any of those again. Only adjust for what the model can't see: players listed
+Questionable or Probable (the model assumes they play, so a Questionable star
+might be worth about half his value), returns from long absences, or minute
+limits. If nothing like that applies, use 0.
+
+Positive helps the home team, negative helps the away team. Stay within the
+game's "max_adj_points". If you don't recognize the players, use 0.
 
 Reply with JSON only, no other text, exactly this shape:
 {"games": [{"game_id": "...", "home_adj_points": 0.0, "confidence": "low|medium|high",
 "key_news": ["short fact"], "reason": "one sentence"}]}"""
 
 
+def knows_absences(g) -> bool:
+    return g.predictor == config.PLAYER_STATS_PREDICTOR
+
+
+def cap_for(g) -> float:
+    return config.NEWS_ADJ_CAP_KNOWN if knows_absences(g) else config.NEWS_ADJ_CAP
+
+
 def _game_payload(games) -> list[dict]:
     out = []
     for g in games:
+        known = knows_absences(g)
+        rows = []
+        for i in g.injuries:
+            status = (i.get("status") or "").strip().lower()
+            if status in ("available", ""):
+                continue
+            row = dict(i)
+            if known:
+                row["already_in_model"] = status in config.MODEL_REMOVES_STATUSES
+            rows.append(row)
         out.append({
             "game_id": g.game_id,
             "home": g.home,
             "away": g.away,
             "tip_utc": g.tip_utc,
             "model_home_margin": None if g.model_spread is None else round(g.model_spread, 1),
-            "injury_report": [i for i in g.injuries if (i.get("status") or "").lower() not in ("available", "")],
+            "model_knows_absences": known,
+            "max_adj_points": cap_for(g),
+            "injury_report": rows,
         })
     return out
 
@@ -153,6 +188,7 @@ def read_news(games) -> dict[str, dict]:
 
     log["status"] = "ok"
     log["usage"] = parsed.pop("_usage", {})
+    by_id = {g.game_id: g for g in games}
     for item in parsed.get("games", []):
         gid = str(item.get("game_id", ""))
         if gid not in result:
@@ -161,7 +197,8 @@ def read_news(games) -> dict[str, dict]:
             adj = float(item.get("home_adj_points", 0) or 0)
         except (TypeError, ValueError):
             adj = 0.0
-        adj = max(-config.NEWS_ADJ_CAP, min(config.NEWS_ADJ_CAP, adj))
+        cap = cap_for(by_id[gid])
+        adj = max(-cap, min(cap, adj))
         result[gid] = {
             "adj": round(adj, 1),
             "confidence": str(item.get("confidence", "low"))[:10],

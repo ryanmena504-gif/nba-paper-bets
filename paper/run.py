@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from . import config, espn, ledger, nbaai_db, news_reader, ratings, scorecard
 from .nbaai_db import Final, Game
 
-live_predictor = "Player-stats model"
+live_predictor = config.PLAYER_STATS_PREDICTOR
 
 
 def load_live():
