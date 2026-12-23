@@ -1,6 +1,6 @@
 # NBA paper test scorecard
 
-Updated 2026-12-22 21:16 UTC. Pretend money only. Started 2026-12-21.
+Updated 2026-12-23 03:03 UTC. Pretend money only. Started 2026-12-21.
 
 **Verdict:** Too early to judge: 8 of 200 graded picks.
 
@@ -9,7 +9,7 @@ Updated 2026-12-22 21:16 UTC. Pretend money only. Started 2026-12-21.
 | Version | Picks | W-L-P | Win % | Profit | ROI |
 |---|---|---|---|---|---|
 | Model + news | 8 | 5-3-0 | 62.5% | $+16.81 | +21.0% |
-| Model alone | 8 | 5-3-0 | 62.5% | $+16.81 | +21.0% |
+| Model alone | 9 | 5-4-0 | 55.6% | $+6.81 | +7.6% |
 
 Break-even at -110 is 52.38%.
 
@@ -17,7 +17,7 @@ Break-even at -110 is 52.38%.
 
 - Average closing line value: +0.00 points over 8 picks
 - Picks that beat the closing line: 25%
-- Average miss on the final margin, 10 games: model 12.37, model + news 12.37, Vegas closing line 12.90
+- Average miss on the final margin, 11 games: model 12.02, model + news 11.66, Vegas closing line 12.50
 
 ## Pretend sign-up bonuses (DraftKings $150, FanDuel $150)
 
